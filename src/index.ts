@@ -252,19 +252,95 @@ function bucketStreams(streams: any[], bucketSecs: number) {
   return rows.map((r) => Object.fromEntries(keys.map((k) => [k, r[k]])));
 }
 
+// ---------- configuration (setup page or Cloudflare secrets) ----------
+
+/** Keys entered on the setup page live in KV under this prefix; Cloudflare secrets are the fallback. */
+const CFG_PREFIX = "setup:";
+const CFG_INTERVALS = `${CFG_PREFIX}intervals_api_key`;
+const CFG_GARMIN = `${CFG_PREFIX}garmin_api_key`;
+
+type Source = "setup page" | "Cloudflare secret" | "not set";
+interface Config {
+  intervalsKey?: string;
+  garminKey?: string;
+  intervalsSource: Source;
+  garminSource: Source;
+}
+
+/** A Garmin value of "-" or anything this short means "not using it" (the Deploy button asks for every secret). */
+const usable = (v?: string | null) => {
+  const t = v?.trim();
+  return t && t.length >= 16 ? t : undefined;
+};
+
+async function loadConfig(env: Env): Promise<Config> {
+  const [kvIntervals, kvGarmin] = await Promise.all([env.OAUTH_KV.get(CFG_INTERVALS), env.OAUTH_KV.get(CFG_GARMIN)]);
+  const envIntervals = env.INTERVALS_API_KEY?.trim() || undefined;
+  const envGarmin = usable(env.GARMIN_PERSONAL_API_KEY);
+  return {
+    intervalsKey: kvIntervals || envIntervals,
+    garminKey: kvGarmin || envGarmin,
+    intervalsSource: kvIntervals ? "setup page" : envIntervals ? "Cloudflare secret" : "not set",
+    garminSource: kvGarmin ? "setup page" : envGarmin ? "Cloudflare secret" : "not set",
+  };
+}
+
+const icuAuth = (key: string) => `Basic ${btoa(`API_KEY:${key}`)}`;
+
+/** Check an intervals.icu key. Athlete id 0 means "the athlete this key belongs to". */
+async function testIntervals(key: string): Promise<{ ok: true; name: string } | { ok: false; error: string }> {
+  try {
+    const res = await fetch(`${BASE}/athlete/0`, { headers: { Authorization: icuAuth(key) } });
+    if (res.status === 401 || res.status === 403) return { ok: false, error: "intervals.icu rejected this API key." };
+    if (!res.ok) return { ok: false, error: `intervals.icu answered ${res.status}.` };
+    const a: any = await res.json();
+    return { ok: true, name: a.name || a.id || "your account" };
+  } catch (e) {
+    return { ok: false, error: `Could not reach intervals.icu (${String(e)}).` };
+  }
+}
+
+async function fetchGarminToken(key: string): Promise<string> {
+  const res = await fetch(`${GARMIN_BASE}/personalapitoken-service/personal-api/personal-api-key/token`, {
+    method: "POST",
+    headers: { Accept: "*/*", Authorization: `ApiKey ${key}` },
+  });
+  if (!res.ok) throw new Error(`Garmin token ${res.status}: ${await res.text()}`);
+  return (await res.text()).trim();
+}
+
+async function testGarmin(key: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  try {
+    await fetchGarminToken(key);
+    return { ok: true };
+  } catch (e) {
+    const msg = String(e);
+    return { ok: false, error: /\b(401|403)\b/.test(msg) ? "Garmin rejected this key." : `Garmin check failed (${msg}).` };
+  }
+}
+
+const NOT_SET_UP =
+  "intervals.icu is not connected yet. Open your server's address (without /mcp) in a browser, sign in with your password and add your intervals.icu API key.";
+
 // ---------- MCP server ----------
 
 export class MyMCP extends McpAgent {
-  server = new McpServer({ name: "garmin-claude-mcp", version: "1.4.0" });
+  server = new McpServer({ name: "claude-garmin-mcp", version: "1.5.0" });
 
-  private authHeader() {
-    return `Basic ${btoa(`API_KEY:${this.env.INTERVALS_API_KEY}`)}`;
+  // Config is re-read at most once a minute, so keys saved on the setup page are picked up without a redeploy.
+  private cfg: { value: Config; at: number } | null = null;
+
+  private async config(): Promise<Config> {
+    if (!this.cfg || Date.now() - this.cfg.at > 60_000) this.cfg = { value: await loadConfig(this.env), at: Date.now() };
+    return this.cfg.value;
   }
 
   private async icu(path: string, init: RequestInit = {}) {
+    const key = (await this.config()).intervalsKey;
+    if (!key) throw new Error(NOT_SET_UP);
     const res = await fetch(`${BASE}${path}`, {
       ...init,
-      headers: { ...init.headers, Authorization: this.authHeader(), "Content-Type": "application/json" },
+      headers: { ...init.headers, Authorization: icuAuth(key), "Content-Type": "application/json" },
     });
     if (!res.ok) throw new Error(`intervals.icu ${res.status}: ${await res.text()}`);
     const body = await res.text();
@@ -277,24 +353,19 @@ export class MyMCP extends McpAgent {
   }
 
   // ----- Garmin Connect Personal API (read-only, official) -----
-  private garminToken: { token: string; exp: number } | null = null;
+  private garminToken: { token: string; exp: number; key: string } | null = null;
 
   private async garminBearer(): Promise<string> {
-    const key = this.env.GARMIN_PERSONAL_API_KEY?.trim();
-    // The Deploy button asks for every secret; "-" or a short value means "not using it".
-    if (!key || key.length < 16) {
+    const key = (await this.config()).garminKey;
+    if (!key) {
       throw new Error(
-        "GARMIN_PERSONAL_API_KEY is not set. Create a key at connect.garmin.com/app/settings/personalApiToken and add it as a secret in Cloudflare.",
+        "The Garmin Personal API key is not set. Create one at connect.garmin.com/app/settings/personalApiToken, then add it on your server's setup page (its address without /mcp).",
       );
     }
-    // Reuse the token while it has more than an hour left.
-    if (this.garminToken && this.garminToken.exp - Date.now() > 3600_000) return this.garminToken.token;
-    const res = await fetch(`${GARMIN_BASE}/personalapitoken-service/personal-api/personal-api-key/token`, {
-      method: "POST",
-      headers: { Accept: "*/*", Authorization: `ApiKey ${key}` },
-    });
-    if (!res.ok) throw new Error(`Garmin token ${res.status}: ${await res.text()}`);
-    const token = (await res.text()).trim();
+    // Reuse the token while it has more than an hour left and the key hasn't changed.
+    if (this.garminToken && this.garminToken.key === key && this.garminToken.exp - Date.now() > 3600_000)
+      return this.garminToken.token;
+    const token = await fetchGarminToken(key);
     let exp = Date.now() + 23 * 3600_000;
     try {
       const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
@@ -302,7 +373,7 @@ export class MyMCP extends McpAgent {
     } catch {
       /* keep the default */
     }
-    this.garminToken = { token, exp };
+    this.garminToken = { token, exp, key };
     return token;
   }
 
@@ -348,7 +419,7 @@ export class MyMCP extends McpAgent {
   }
 
   async init() {
-    const athlete = this.env.INTERVALS_ATHLETE_ID;
+    const athlete = "0"; // intervals.icu: 0 = the athlete the API key belongs to
 
     this.server.tool(
       "getRecentActivities",
@@ -784,45 +855,273 @@ async function samePassword(given: string, expected: string) {
   return diff === 0;
 }
 
-function loginPage(state: string, error: string) {
-  return `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Garmin Claude MCP</title>
-  <body style="font-family:system-ui;max-width:20rem;margin:4rem auto">
-  <h2>Garmin Claude MCP</h2>
-  <p style="color:#c00">${escapeHtml(error)}</p>
-  <form method="post">
-    <input type="hidden" name="state" value="${escapeHtml(state)}">
-    <input type="password" name="password" placeholder="Password" autofocus
-           style="width:100%;padding:.5rem;margin-bottom:.5rem">
-    <button style="width:100%;padding:.5rem">Authorize</button>
-  </form></body>`;
+// ---------- shared page chrome ----------
+
+const PAGE_CSS = `
+  *{box-sizing:border-box}
+  body{margin:0;background:#f4f2ee;color:#1f1e1c;font:15px/1.5 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  main{max-width:34rem;margin:0 auto;padding:2.5rem 1.25rem 3rem}
+  h1{font-size:1.45rem;margin:0 0 .25rem;letter-spacing:-.01em}
+  h2{font-size:1.05rem;margin:0 0 .75rem}
+  .sub{color:#6b6860;margin:0 0 1.5rem}
+  .card{background:#fff;border:1px solid #e3ded4;border-radius:14px;padding:1.1rem 1.2rem;margin-bottom:1rem}
+  .row{display:flex;gap:.6rem;align-items:flex-start;padding:.35rem 0}
+  .ic{width:1.3rem;flex:none;text-align:center;font-weight:700}
+  .ok{color:#2f7a57}.bad{color:#b3412f}.warn{color:#b26a12}.muted{color:#6b6860}
+  label{display:block;font-weight:600;margin:.9rem 0 .25rem}
+  .hint{font-size:.85rem;color:#6b6860;margin:.2rem 0 0}
+  input[type=password],input[type=text]{width:100%;padding:.6rem .7rem;border:1px solid #d6d0c4;border-radius:9px;font:inherit;background:#fffdf9}
+  button,.btn{display:inline-block;border:0;border-radius:10px;padding:.65rem 1.1rem;font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+  .primary{background:#2f7a57;color:#fff}.primary:hover{background:#286a4b}
+  .ghost{background:transparent;color:#6b6860;padding:.4rem 0}
+  .msg{border-radius:10px;padding:.7rem .9rem;margin-bottom:1rem}
+  .msg.ok{background:#e7f3ec}.msg.bad{background:#f8e6e2}
+  code{background:#f0ece4;border-radius:6px;padding:.1rem .35rem;font-size:.9em;word-break:break-all}
+  a{color:#2f7a57}
+`;
+
+function page(title: string, body: string) {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${PAGE_CSS}</style><main>${body}</main></html>`;
 }
+
+const HTML = { "content-type": "text/html;charset=utf-8", "cache-control": "no-store" };
+
+function loginPage(state: string, error: string) {
+  return page(
+    "Connect Claude",
+    `<h1>Connect Claude</h1><p class="sub">Enter the password you chose when you deployed this server.</p>
+     ${error ? `<div class="msg bad">${escapeHtml(error)}</div>` : ""}
+     <form method="post" class="card">
+       <input type="hidden" name="state" value="${escapeHtml(state)}">
+       <input type="password" name="password" placeholder="Password" autofocus required>
+       <p style="margin:.8rem 0 0"><button class="primary">Authorize</button></p>
+     </form>`,
+  );
+}
+
+// ---------- setup page session (signed cookie, no storage) ----------
+
+const COOKIE = "gcm_setup";
+const SESSION_HOURS = 12;
+
+async function hmac(secret: string, msg: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(msg)));
+  return btoa(String.fromCharCode(...sig)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function makeSession(env: Env) {
+  const exp = Date.now() + SESSION_HOURS * 3600_000;
+  return `${exp}.${await hmac(env.MCP_PASSWORD, `setup:${exp}`)}`;
+}
+
+async function hasSession(request: Request, env: Env) {
+  const raw = (request.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
+  if (!raw || !env.MCP_PASSWORD) return false;
+  const [exp, sig] = raw.slice(COOKIE.length + 1).split(".");
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  return samePassword(sig, await hmac(env.MCP_PASSWORD, `setup:${exp}`));
+}
+
+const sessionCookie = (value: string, maxAge: number) =>
+  `${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
+
+/** Reject form posts that come from another site (on top of the SameSite cookie). */
+function sameOrigin(request: Request, url: URL) {
+  const origin = request.headers.get("origin");
+  return !origin || origin === url.origin;
+}
+
+// ---------- setup page ----------
+
+function setupLoginPage(error = "") {
+  return page(
+    "Garmin for Claude: setup",
+    `<h1>Garmin for Claude</h1><p class="sub">Sign in with the password you chose when you deployed this server.</p>
+     ${error ? `<div class="msg bad">${escapeHtml(error)}</div>` : ""}
+     <form method="post" action="/setup/login" class="card">
+       <input type="password" name="password" placeholder="Password" autofocus required>
+       <p style="margin:.8rem 0 0"><button class="primary">Sign in</button></p>
+     </form>`,
+  );
+}
+
+const mask = (v?: string) => (v ? `saved, ends in ${escapeHtml(v.slice(-4))}` : "");
+
+async function setupPage(env: Env, url: URL, messages: { ok?: string[]; bad?: string[] } = {}, override?: Partial<Config>) {
+  const cfg = { ...(await loadConfig(env)), ...override };
+  const [icu, garmin] = await Promise.all([
+    cfg.intervalsKey ? testIntervals(cfg.intervalsKey) : Promise.resolve(null),
+    cfg.garminKey ? testGarmin(cfg.garminKey) : Promise.resolve(null),
+  ]);
+
+  const row = (cls: string, icon: string, html: string) => `<div class="row"><span class="ic ${cls}">${icon}</span><div>${html}</div></div>`;
+  const icuRow = !icu
+    ? row("bad", "✕", "<b>intervals.icu</b>: not connected yet. Add your API key below.")
+    : icu.ok
+      ? row("ok", "✓", `<b>intervals.icu</b>: connected as ${escapeHtml(String(icu.name))}`)
+      : row("bad", "✕", `<b>intervals.icu</b>: ${escapeHtml(icu.error)}`);
+  const garminRow = !garmin
+    ? row("muted", "–", "<b>Garmin Personal API</b>: optional, not set. Adds stress and Body Battery.")
+    : garmin.ok
+      ? row("ok", "✓", "<b>Garmin Personal API</b>: working")
+      : row("bad", "✕", `<b>Garmin Personal API</b>: ${escapeHtml(garmin.error)}`);
+  const uploadRow = row(
+    "warn",
+    "!",
+    `<b>Workouts to your watch</b>: check that <i>Upload planned workouts</i> is on in <a href="https://intervals.icu/settings" target="_blank" rel="noopener">intervals.icu settings</a>, under Garmin. This can't be checked from here.`,
+  );
+
+  const mcpUrl = `${url.origin}/mcp`;
+  const installLink = `https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=${encodeURIComponent(
+    "Garmin",
+  )}&connectorUrl=${encodeURIComponent(mcpUrl)}`;
+  const ready = !!icu && icu.ok;
+
+  const notes = [
+    ...(messages.ok ?? []).map((m) => `<div class="msg ok">${escapeHtml(m)}</div>`),
+    ...(messages.bad ?? []).map((m) => `<div class="msg bad">${escapeHtml(m)}</div>`),
+  ].join("");
+
+  return page(
+    "Garmin for Claude: setup",
+    `<h1>Garmin for Claude</h1><p class="sub">Your own server. Keys are stored in your Cloudflare account only.</p>
+     ${notes}
+     <section class="card"><h2>Status</h2>${icuRow}${garminRow}${uploadRow}</section>
+
+     <form method="post" action="/setup/save" class="card">
+       <h2>Keys</h2>
+       <label for="ik">intervals.icu API key</label>
+       <input id="ik" type="password" name="intervals_key" autocomplete="off" placeholder="${cfg.intervalsKey ? mask(cfg.intervalsKey) : "Paste your key"}">
+       <p class="hint">In intervals.icu: Settings &rsaquo; Developer Settings &rsaquo; API Key.${
+         cfg.intervalsSource === "Cloudflare secret" ? " Currently taken from a Cloudflare secret; a key saved here replaces it." : ""
+       }</p>
+       <label for="gk">Garmin Personal API key <span class="muted" style="font-weight:400">(optional)</span></label>
+       <input id="gk" type="password" name="garmin_key" autocomplete="off" placeholder="${cfg.garminKey ? mask(cfg.garminKey) : "Paste your key"}">
+       <p class="hint">Create one at <a href="https://connect.garmin.com/app/settings/personalApiToken" target="_blank" rel="noopener">Garmin Connect &rsaquo; Personal API</a>.${
+         cfg.garminSource === "setup page"
+           ? ` <label style="display:inline;font-weight:400"><input type="checkbox" name="garmin_remove" value="1"> remove saved key</label>`
+           : ""
+       }</p>
+       <p style="margin:1rem 0 0"><button class="primary">Save and test</button></p>
+       <p class="hint">Leave a field empty to keep the current key.</p>
+     </form>
+
+     <section class="card"><h2>Connect to Claude</h2>
+       ${
+         ready
+           ? `<p style="margin:0 0 .9rem">Opens Claude with this server filled in. Confirm, then sign in with your password.</p>
+              <a class="btn primary" href="${escapeHtml(installLink)}" target="_blank" rel="noopener">Add to Claude</a>`
+           : `<p class="muted" style="margin:0 0 .5rem">Connect intervals.icu first, then the button appears here.</p>`
+       }
+       <p class="hint" style="margin-top:.9rem">Adding it by hand? Use <code>${escapeHtml(mcpUrl)}</code> in Claude &rsaquo; Settings &rsaquo; Connectors &rsaquo; Add custom connector.</p>
+     </section>
+
+     <form method="post" action="/setup/logout"><button class="ghost">Sign out</button></form>`,
+  );
+}
+
+async function handleSetup(request: Request, env: Env, url: URL): Promise<Response> {
+  if (!env.MCP_PASSWORD) {
+    return new Response(page("Setup", `<h1>Almost there</h1><div class="msg bad">MCP_PASSWORD is not set on this server. Add it as a secret in Cloudflare and redeploy.</div>`), {
+      status: 500,
+      headers: HTML,
+    });
+  }
+  const post = request.method === "POST";
+  if (post && !sameOrigin(request, url)) return new Response("Forbidden", { status: 403 });
+
+  if (url.pathname === "/setup/login" && post) {
+    const form = await request.formData();
+    if (!(await samePassword(String(form.get("password") ?? ""), env.MCP_PASSWORD))) {
+      await new Promise((r) => setTimeout(r, 1000)); // slow down guessing
+      return new Response(setupLoginPage("Wrong password."), { status: 401, headers: HTML });
+    }
+    return new Response(null, {
+      status: 303,
+      headers: { location: "/", "set-cookie": sessionCookie(await makeSession(env), SESSION_HOURS * 3600) },
+    });
+  }
+
+  if (url.pathname === "/setup/logout" && post) {
+    return new Response(null, { status: 303, headers: { location: "/", "set-cookie": sessionCookie("", 0) } });
+  }
+
+  if (!(await hasSession(request, env))) {
+    if (post) return new Response(null, { status: 303, headers: { location: "/" } });
+    return new Response(setupLoginPage(), { headers: HTML });
+  }
+
+  if (url.pathname === "/setup/save" && post) {
+    const form = await request.formData();
+    const ok: string[] = [];
+    const bad: string[] = [];
+    const override: Partial<Config> = {};
+
+    const ik = String(form.get("intervals_key") ?? "").trim();
+    if (ik) {
+      const t = await testIntervals(ik);
+      if (t.ok) {
+        await env.OAUTH_KV.put(CFG_INTERVALS, ik);
+        Object.assign(override, { intervalsKey: ik, intervalsSource: "setup page" });
+        ok.push(`intervals.icu key saved. Connected as ${t.name}.`);
+      } else bad.push(`intervals.icu key not saved: ${t.error}`);
+    }
+
+    const gk = String(form.get("garmin_key") ?? "").trim();
+    if (form.get("garmin_remove") && !gk) {
+      await env.OAUTH_KV.delete(CFG_GARMIN);
+      const fallback = usable(env.GARMIN_PERSONAL_API_KEY);
+      Object.assign(override, { garminKey: fallback, garminSource: fallback ? "Cloudflare secret" : "not set" });
+      ok.push("Garmin key removed.");
+    } else if (gk) {
+      const t = await testGarmin(gk);
+      if (t.ok) {
+        await env.OAUTH_KV.put(CFG_GARMIN, gk);
+        Object.assign(override, { garminKey: gk, garminSource: "setup page" });
+        ok.push("Garmin key saved and working.");
+      } else bad.push(`Garmin key not saved: ${t.error}`);
+    }
+
+    if (!ik && !gk && !form.get("garmin_remove")) bad.push("Nothing to save: paste a key first.");
+    if (ok.length) ok.push("Claude picks up new keys within a minute.");
+    return new Response(await setupPage(env, url, { ok, bad }, override), { headers: HTML });
+  }
+
+  return new Response(await setupPage(env, url), { headers: HTML });
+}
+
+// ---------- routing for everything that isn't /mcp or the OAuth endpoints ----------
 
 const defaultHandler = {
   async fetch(request: Request, env: Env & { OAUTH_PROVIDER: any }) {
     const url = new URL(request.url);
+    if (url.pathname === "/" || url.pathname.startsWith("/setup/")) return handleSetup(request, env, url);
     if (url.pathname !== "/authorize") return new Response("Not found", { status: 404 });
-    const html = { "content-type": "text/html;charset=utf-8" };
 
     if (request.method === "GET") {
       const info = await env.OAUTH_PROVIDER.parseAuthRequest(request);
-      return new Response(loginPage(btoa(JSON.stringify(info)), ""), { headers: html });
+      return new Response(loginPage(btoa(JSON.stringify(info)), ""), { headers: HTML });
     }
 
     const body = await request.formData();
     const state = String(body.get("state") ?? "");
     if (!env.MCP_PASSWORD) {
-      return new Response(loginPage(state, "MCP_PASSWORD is not set on the server"), { status: 500, headers: html });
+      return new Response(loginPage(state, "MCP_PASSWORD is not set on the server."), { status: 500, headers: HTML });
     }
     if (!(await samePassword(String(body.get("password") ?? ""), env.MCP_PASSWORD))) {
-      return new Response(loginPage(state, "Wrong password"), { status: 401, headers: html });
+      await new Promise((r) => setTimeout(r, 1000)); // slow down guessing
+      return new Response(loginPage(state, "Wrong password."), { status: 401, headers: HTML });
     }
 
     let info: any;
     try {
       info = JSON.parse(atob(state));
     } catch {
-      return new Response(loginPage("", "Login expired, start again from Claude"), { status: 400, headers: html });
+      return new Response(loginPage("", "Login expired. Start again from Claude."), { status: 400, headers: HTML });
     }
     const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
       request: info,
