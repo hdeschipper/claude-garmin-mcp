@@ -14,6 +14,8 @@ With it, Claude can:
 - plan, change and delete workouts, which sync to your watch
 - check and adjust your heart-rate zones (it asks you first)
 
+![Claude using claude-garmin-mcp to review a long run, check recovery and plan a workout (sample data)](docs/demo.png)
+
 This is an extended fork of [kbaudour/garmin-claude-mcp](https://github.com/kbaudour/garmin-claude-mcp). See [What this fork adds](#what-this-fork-adds).
 
 ## How it works

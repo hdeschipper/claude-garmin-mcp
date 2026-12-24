@@ -6,6 +6,8 @@ Koppel je Garmin aan Claude. Claude leest je hardloopdata en hersteldata, en zet
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hdeschipper/claude-garmin-mcp)
 
+![Claude analyseert een duurloop, bekijkt het herstel en plant een training (voorbeelddata)](docs/demo.png)
+
 ## Wat kan Claude ermee?
 
 - Je loopjes in detail bekijken: tempo, hartslag, zones, kilometertijden, cadans en hoe je hartslag oploopt tijdens een duurloop
