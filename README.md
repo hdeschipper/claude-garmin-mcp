@@ -146,6 +146,10 @@ Tip: in the connector settings in Claude, keep the write tools (`createWorkout`,
 - **Garmin tokens** are fetched automatically from your key and renewed daily. There is nothing to refresh by hand.
 - **Your data stays yours.** Requests go from your Cloudflare worker to intervals.icu and Garmin, and the results go to your Claude conversation. Nothing is stored on the server except the login session.
 
+## Cost
+
+$0 a month for personal use. The Cloudflare Workers free tier covers 100,000 requests a day, Durable Objects are included in the free tier, and intervals.icu's free tier includes Garmin sync. The Garmin Personal API is free.
+
 ## Troubleshooting
 
 | Problem | Fix |

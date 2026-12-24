@@ -81,6 +81,10 @@ aanmaakt.
 - **Zones.** Trainingen gebruiken hartslagzones. Laat Claude na een drempeltest je zones bijstellen, zodat ze bij jou passen.
 - **Veiligheid.** Zet in Claude bij de connector de schrijfacties (`createWorkout`, `updateWorkout`, `deleteEvent`, `updateSportSettings`) op **Vraag vóór gebruik**.
 
+## Kosten
+
+Voor eigen gebruik € 0 per maand. Het gratis Cloudflare-abonnement dekt 100.000 verzoeken per dag, het gratis account van intervals.icu bevat de Garmin-koppeling, en de Garmin Personal API is gratis.
+
 ## Problemen oplossen
 
 | Probleem | Oplossing |
