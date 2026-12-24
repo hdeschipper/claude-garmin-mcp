@@ -1,6 +1,8 @@
-# garmin-claude-mcp
+# claude-garmin-mcp
 
-Connect your Garmin data to Claude, and let Claude put structured workouts on your watch. Runs free on your own Cloudflare account. No subscription, no Garmin password shared with anyone.
+Connect your Garmin to Claude for free, through official APIs only: analyze your training and recovery, and get workouts straight on your watch.
+
+It runs on your own Cloudflare account, with no subscription and no Garmin password shared with anyone.
 
 **Nederlandstalige handleiding:** [README.nl.md](README.nl.md)
 

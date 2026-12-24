@@ -1,6 +1,8 @@
-# garmin-claude-mcp: Nederlandse handleiding
+# claude-garmin-mcp: Nederlandse handleiding
 
-Koppel je Garmin aan Claude. Claude leest je hardloopdata en hersteldata, en zet trainingen rechtstreeks op je horloge. Het draait gratis op je eigen Cloudflare-account: geen abonnement, en je Garmin-wachtwoord deel je met niemand.
+Koppel je Garmin gratis aan Claude, alleen via officiële API's: analyseer je training en herstel, en zet trainingen direct op je horloge.
+
+Het draait op je eigen Cloudflare-account, zonder abonnement, en je Garmin-wachtwoord deel je met niemand.
 
 **English:** [README.md](README.md)
 
