@@ -4,8 +4,6 @@ Connect your Garmin to Claude for free, through official APIs only: analyze your
 
 It runs on your own Cloudflare account, with no subscription and no Garmin password shared with anyone.
 
-**Nederlandstalige handleiding:** [README.nl.md](README.nl.md)
-
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hdeschipper/claude-garmin-mcp)
 [![claude-garmin-mcp MCP server](https://glama.ai/mcp/servers/hdeschipper/claude-garmin-mcp/badges/score.svg)](https://glama.ai/mcp/servers/hdeschipper/claude-garmin-mcp)
 
