@@ -5,6 +5,7 @@ Connect your Garmin data to Claude, and let Claude put structured workouts on yo
 **Nederlandstalige handleiding:** [README.nl.md](README.nl.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hdeschipper/claude-garmin-mcp)
+[![claude-garmin-mcp MCP server](https://glama.ai/mcp/servers/hdeschipper/claude-garmin-mcp/badges/score.svg)](https://glama.ai/mcp/servers/hdeschipper/claude-garmin-mcp)
 
 With it, Claude can:
 

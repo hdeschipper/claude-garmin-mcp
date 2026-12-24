@@ -5,6 +5,7 @@ Koppel je Garmin aan Claude. Claude leest je hardloopdata en hersteldata, en zet
 **English:** [README.md](README.md)
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/hdeschipper/claude-garmin-mcp)
+[![claude-garmin-mcp MCP server](https://glama.ai/mcp/servers/hdeschipper/claude-garmin-mcp/badges/score.svg)](https://glama.ai/mcp/servers/hdeschipper/claude-garmin-mcp)
 
 ![Claude analyseert een duurloop, bekijkt het herstel en plant een training (voorbeelddata)](docs/demo.png)
 
