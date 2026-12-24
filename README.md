@@ -37,7 +37,7 @@ Everyone deploys their own copy. Nobody, including the author of this repo, can 
 
 - A Garmin watch that syncs to Garmin Connect
 - A free [intervals.icu](https://intervals.icu) account, connected to Garmin in its **Settings** page, with **Upload planned workouts** turned on
-- Your intervals.icu **API key** and **athlete id**, under **Settings > Developer Settings** (the athlete id looks like `i123456`)
+- Your intervals.icu **API key**, under **Settings > Developer Settings**
 - A free [Cloudflare](https://dash.cloudflare.com/sign-up) account and a free GitHub account
 - A Claude plan that supports custom connectors
 - Optional: a Garmin **Personal API key**, created at [connect.garmin.com/app/settings/personalApiToken](https://connect.garmin.com/app/settings/personalApiToken)
@@ -48,21 +48,25 @@ After connecting Garmin, intervals.icu imports your history. That can take a whi
 
 ## Setup
 
+About 20 minutes: deploy, paste your key on the setup page, click **Add to Claude**.
+
+> **Prefer a guide?** Paste this into Claude and it walks you through every step:
+>
+> ```
+> Help me install claude-garmin-mcp (https://github.com/hdeschipper/claude-garmin-mcp).
+> Walk me through it one step at a time and wait for me after each step: the
+> intervals.icu account and Garmin connection, the Deploy to Cloudflare button,
+> the setup page, and adding the connector to Claude. I'm not a developer, so
+> tell me exactly what to click, and help me if I get an error.
+> ```
+
 ### 1. Deploy
 
 **Option A: Deploy button (easiest)**
 
 1. Click **Deploy to Cloudflare** above and sign in to Cloudflare and GitHub. Cloudflare copies this repo to your GitHub account and creates the storage it needs.
-2. Fill in the four secrets:
-
-   | Secret | What to enter |
-   | --- | --- |
-   | `INTERVALS_API_KEY` | Your intervals.icu API key |
-   | `INTERVALS_ATHLETE_ID` | Your athlete id, e.g. `i123456` |
-   | `MCP_PASSWORD` | A long password you make up. You type it once when connecting Claude. A password manager can generate one. |
-   | `GARMIN_PERSONAL_API_KEY` | Your Garmin Personal API key, or a single dash `-` to skip it |
-
-3. Click **Deploy**. You get a URL like `https://garmin-claude-mcp.<your-subdomain>.workers.dev`.
+2. Cloudflare asks for one secret, `MCP_PASSWORD`: a long password you make up. You use it to open the setup page and to connect Claude. A password manager can generate one.
+3. Click **Deploy**. You get an address like `https://garmin-claude-mcp.<your-subdomain>.workers.dev`.
 
 **Option B: Manual**
 
@@ -74,29 +78,27 @@ npm install
 npx wrangler kv namespace create OAUTH_KV
 # paste the printed id into wrangler.jsonc
 
-npx wrangler secret put INTERVALS_API_KEY
-npx wrangler secret put INTERVALS_ATHLETE_ID
 npx wrangler secret put MCP_PASSWORD
-npx wrangler secret put GARMIN_PERSONAL_API_KEY   # optional
-
 npm run deploy
 ```
 
-To add or replace a secret later: Cloudflare dashboard > **Workers & Pages** > your worker > **Settings > Variables and Secrets**.
+### 2. Open your setup page
 
-### 2. Connect Claude
+Open your address **without** `/mcp` in a browser and sign in with your `MCP_PASSWORD`. Then:
 
-In Claude, go to **Settings > Connectors > Add custom connector**:
+1. Paste your **intervals.icu API key** (intervals.icu > Settings > Developer Settings).
+2. Optionally paste your **Garmin Personal API key** for stress, Body Battery, sleep and HRV.
+3. Click **Save and test**. Each key is checked before it is saved, and the status list shows what works.
 
-- **Name:** anything, e.g. `Garmin`
-- **URL:** your worker URL **with `/mcp` at the end**, e.g. `https://garmin-claude-mcp.<your-subdomain>.workers.dev/mcp`
-- Leave the OAuth fields empty.
+You can come back to this page any time to replace a key or check the status.
 
-A password page appears. Enter your `MCP_PASSWORD`. Once connected in the browser, the connector also works in the Claude mobile app.
+### 3. Add to Claude
 
-**`/mcp` matters.** Without it, the login succeeds but the connection fails afterwards with "Couldn't connect to the server". If that happens, delete the connector and add it again with the right URL; editing the URL in place keeps the broken registration.
+On the setup page, click **Add to Claude**. Claude opens with the connector filled in; confirm, then sign in with your `MCP_PASSWORD`. Once connected in the browser, it also works in the Claude mobile app.
 
-### 3. Try it
+Adding it by hand instead? In Claude go to **Settings > Connectors > Add custom connector** and use your address **with `/mcp` at the end**. Without `/mcp`, the login succeeds but the connection fails afterwards; delete the connector and add it again with the right address.
+
+### 4. Try it
 
 ```
 Pull my wellness for the last 7 days and my activities for the last 14 days.
@@ -180,14 +182,17 @@ $0 a month for personal use. The Cloudflare Workers free tier covers 100,000 req
 
 ## Troubleshooting
 
+Start with your setup page (your address without `/mcp`): its status list shows whether intervals.icu and Garmin are connected.
+
 | Problem | Fix |
 | --- | --- |
-| "Couldn't connect to the server" after login | The URL is missing `/mcp`. Delete the connector and add it again. |
-| `intervals.icu 401` | Wrong API key or athlete id. Check them under Settings > Developer Settings and update the secrets in Cloudflare. |
+| "Couldn't connect to the server" after login | The address is missing `/mcp`. Delete the connector and use **Add to Claude** on the setup page. |
+| "intervals.icu is not connected yet" | Open the setup page and save your intervals.icu API key. |
+| `intervals.icu 401` or `403` | The API key is wrong or was regenerated. Paste the current one on the setup page. |
 | Workouts don't appear on the watch | Turn on **Upload planned workouts** in intervals.icu, then sync the watch. |
-| `GARMIN_PERSONAL_API_KEY is not set` | You skipped the Garmin key. Create one and add it as a secret in Cloudflare. |
+| "The Garmin Personal API key is not set" | Create a key at Garmin Connect and save it on the setup page. |
 | `Garmin 400` | The date range was too long for that endpoint. Ask for a shorter period. |
-| Wrong password page keeps returning | Check `MCP_PASSWORD` in Cloudflare; it is case sensitive. |
+| Wrong password | Check `MCP_PASSWORD` in Cloudflare (Workers & Pages > your worker > Settings > Variables and Secrets); it is case sensitive. |
 
 ## What this fork adds
 
@@ -197,7 +202,9 @@ Compared with the original six-tool version:
 - reading and changing zones (`getSportSettings`, `updateSportSettings`)
 - the official Garmin Connect Personal API for stress, Body Battery, sleep and HRV, with automatic token handling and long ranges split into blocks
 - leaner responses, so long conversations stay fast
-- a safer login page (constant-time password check, escaped output)
+- a setup page: paste and test your keys in the browser, see what's connected, and add the connector to Claude with one click
+- no athlete id needed, and only one secret at deploy time
+- a safer login (constant-time password check, escaped output, cross-site requests blocked)
 
 ## Support
 

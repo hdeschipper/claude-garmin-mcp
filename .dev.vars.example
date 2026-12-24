@@ -1,17 +1,10 @@
 # Copy to .dev.vars for local development. Never commit .dev.vars.
-# On Cloudflare these are set as secrets, not in this file.
+# On Cloudflare this is set as a secret, not in this file.
 
-# From intervals.icu, Settings > Developer Settings
-INTERVALS_API_KEY=your_intervals_api_key
-
-# Your intervals.icu athlete id, the iNNNNNN in your profile URL
-INTERVALS_ATHLETE_ID=i123456
-
-# Password you will type when connecting Claude. Generate with:
-#   openssl rand -hex 32
+# Password for the setup page and for connecting Claude.
 MCP_PASSWORD=generate_a_long_random_string
 
-# Optional: Garmin Connect Personal API key, for stress, Body Battery, sleep and HRV.
-# Create one at https://connect.garmin.com/app/settings/personalApiToken
-# Leave as "-" to skip; the garmin* tools then explain how to enable them.
-GARMIN_PERSONAL_API_KEY=-
+# API keys are entered on the setup page (the worker's root address).
+# Optional fallbacks if you prefer secrets:
+# INTERVALS_API_KEY=your_intervals_api_key
+# GARMIN_PERSONAL_API_KEY=your_garmin_personal_api_key
