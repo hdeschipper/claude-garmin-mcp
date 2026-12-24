@@ -106,6 +106,31 @@ Based on recovery, training load and how my recent runs went, design one run
 for tomorrow. Explain your reasoning before you create it.
 ```
 
+## What you can build with it in Claude
+
+The connector gives Claude your data, and Claude does the rest. Two examples, both made in a normal Claude chat:
+
+![Training dashboard built in Claude with this connector (sample data)](docs/dashboard.png)
+
+**A training dashboard**
+
+```
+Build me a dashboard for my 10K plan: weekly distance including planned weeks,
+time in zones over the last 4 weeks, my threshold HR and today's Body Battery.
+Keep it updating from my Garmin data.
+```
+
+<img src="docs/widget.png" alt="Home Screen widget built in Claude with this connector (sample data)" width="320">
+
+**A Home Screen widget**
+
+```
+Make a phone widget that shows my Body Battery, this week's distance against
+plan, and my next workout.
+```
+
+Dashboards and widgets are Claude features; what's available depends on your Claude plan and app.
+
 ## Tools
 
 **Activities and analysis (intervals.icu)**

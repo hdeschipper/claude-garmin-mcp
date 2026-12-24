@@ -80,6 +80,31 @@ recente loopjes één training voor morgen. Leg je redenering uit voordat je hem
 aanmaakt.
 ```
 
+## Wat je ermee bouwt in Claude
+
+De connector geeft Claude je data, en Claude doet de rest. Twee voorbeelden, allebei gemaakt in een gewoon Claude-gesprek:
+
+![Trainingsdashboard gemaakt in Claude met deze connector (voorbeelddata)](docs/dashboard.png)
+
+**Een trainingsdashboard**
+
+```
+Maak een dashboard voor mijn 10 km-schema: kilometers per week inclusief de
+geplande weken, tijd per zone over de afgelopen 4 weken, mijn drempelhartslag
+en mijn Body Battery van vandaag. Laat het bijwerken met mijn Garmin-data.
+```
+
+<img src="docs/widget.png" alt="Widget op het beginscherm, gemaakt in Claude met deze connector (voorbeelddata)" width="320">
+
+**Een widget op je telefoon**
+
+```
+Maak een widget voor mijn telefoon met mijn Body Battery, de kilometers van
+deze week tegenover het schema, en mijn volgende training.
+```
+
+Dashboards en widgets zijn functies van Claude; wat beschikbaar is, hangt af van je Claude-abonnement en de app die je gebruikt.
+
 ## Goed om te weten
 
 - **Vertraging.** Van horloge naar Garmin Connect duurt meestal een minuut, van Garmin Connect naar intervals.icu een paar minuten. Claude leest altijd live.
